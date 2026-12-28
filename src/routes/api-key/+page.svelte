@@ -1,5 +1,6 @@
 <script>
 import { Button, Card, CardBody, CardFooter, CardHeader, CardTitle, Icon } from '@sveltestrap/sveltestrap'
+import { isAxiosError } from 'axios'
 import Auth from '$lib/Auth.js'
 import { _store, get } from '$data/_store'
 import User from '$data/models/User'
@@ -13,14 +14,32 @@ const auth   = new Auth()
 const isAuth = auth.$isAuth
 const key    = auth.key
 let localKey = get(key)
+let saving = false
+let errorMessage = ''
 
 async function doSave() {
-	$key       = localKey
-	const data = await API.get('user')
-	_store.user.set(new User(data)) //no $user because we don't need to subscribe to it here
+	if (saving) return
+	const submittedKey = localKey
+	saving = true
+	errorMessage = ''
+	try {
+		const { data } = await API.get('user', { headers: { 'X-Api-Key': submittedKey } })
+		if (!data?.id) throw new Error('Missing Clockify user')
+		const user = new User(data)
+		$key = submittedKey
+		_store.user.set(user)
+	} catch (error) {
+		const status = isAxiosError(error) ? error.response?.status : undefined
+		errorMessage = status === 401 || status === 403
+			? 'Clockify rejected this API key. Check your key in Profile Settings and try again.'
+			: 'Could not verify your API key with Clockify. Please try again later.'
+	} finally {
+		saving = false
+	}
 }
 
 function doClear() {
+	errorMessage = ''
 	$key = localKey = undefined
 	_store.user.set(undefined)
 }
@@ -34,17 +53,21 @@ function doClear() {
 		<CardBody>
 			<p>First, you need to get your API key from Clockify, so we can talk to it and start doing the math for you <Icon name="emoji-smile"/></p>
 
-			<Linput label="API Key" bind:value={localKey} size="lg" fullWidth autofocus tabindex="1" required maxlength="48" minlength="48">
+			<Linput label="API Key" bind:value={localKey} size="lg" fullWidth autofocus tabindex="1" required maxlength="48" minlength="48"
+				disabled={saving} on:input={() => errorMessage = ''}>
 				<svelte:fragment slot="help">
 					Grab this at the bottom of your <a href="https://app.clockify.me/user/settings" target="_blank" tabindex="4">Profile Settings</a>.
 				</svelte:fragment>
 			</Linput>
+			{#if errorMessage}
+				<div class="alert alert-danger" role="alert">{errorMessage}</div>
+			{/if}
 		</CardBody>
 		<CardFooter class="text-end">
-			<Button color="secondary" type="button" on:click={doClear} tabindex="3">
+			<Button color="secondary" type="button" on:click={doClear} disabled={saving} tabindex="3">
 				<Icon name="box-arrow-right"/> Clear that and log out
 			</Button>
-			<Button color="primary" type="submit" on:click={doSave} tabindex="2">
+			<Button color="primary" type="submit" disabled={saving} tabindex="2">
 				<Icon name="box-arrow-in-left"/> {#if $isAuth}save{:else}Let me in!{/if}
 			</Button>
 		</CardFooter>

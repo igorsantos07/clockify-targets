@@ -11,7 +11,8 @@ API.interceptors.request.use(config => {
 		throw new axios.Cancel('offline')
 	}
 
-	const key = get(_store.API_KEY)
+	// The login form checks a new key before replacing the saved one.
+	const key = config.headers.get('X-Api-Key') ?? get(_store.API_KEY)
 	if (!key) {
 		throw new Error('API key not present')
 	}
@@ -28,7 +29,7 @@ API.interceptors.response.use(
 	},
 	e => {
 		_store.loading.set(false)
-		console.error('API whoops', e)
+		throw e
 	}
 )
 
